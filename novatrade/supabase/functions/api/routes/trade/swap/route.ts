@@ -21,7 +21,7 @@ export const POST = route(async (req: Request) => {
     const db = serviceDb();
     if (side === "buy") {
       if (!pair) throw new HttpError(404, "No trading pair was found for this coin, so a paper price is not available.");
-      const usd = v.num(b, "usd", { min: 1, max: 1e7 })!;
+      const usd = v.num(b, "usd", { min: 0.01, max: 1e7 })!;
       await buyPaper(s.userId, { ...st, ...(autoExit ? {} : { stopLossPct: 99.9, trailingStopPct: 99.9, takeProfitPct: 100000 }) }, pair, usd, "You bought this by hand (paper).", { manual: true, price: pair.priceUsd }, [], "user");
       return { ok: true, mode, side, simulated: true };
     }
