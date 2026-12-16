@@ -14,8 +14,11 @@ export const GET = route(async () => {
   if (r.promote) await serviceDb().from("nova_live_wallets").update({ withdraw_to: r.active, withdraw_pending: null, withdraw_pending_at: null }).eq("user_id", s.userId);
   let value = null as Awaited<ReturnType<typeof walletValue>> | null; let readError: string | null = null;
   try { value = await walletValue(w.address); } catch (e) { readError = e instanceof Error ? e.message : "Could not read the wallet."; }
-  const { data: ledger } = await serviceDb().from("nova_wallet_ledger").select("id,kind,sol,usd,signature,created_at").eq("user_id", s.userId).order("id", { ascending: false }).limit(30);
-  const net = (ledger ?? []).reduce((a, l) => a + (l.kind === "deposit" ? Number(l.usd ?? 0) : l.kind === "withdraw" ? -Number(l.usd ?? 0) : 0), 0);
+  const [{ data: ledger }, { data: all }] = await Promise.all([
+    serviceDb().from("nova_wallet_ledger").select("id,kind,sol,usd,signature,created_at").eq("user_id", s.userId).order("id", { ascending: false }).limit(100),
+    serviceDb().from("nova_wallet_ledger").select("kind,usd").eq("user_id", s.userId).limit(5000),
+  ]);
+  const net = (all ?? []).reduce((a, l) => a + (l.kind === "deposit" ? Number(l.usd ?? 0) : l.kind === "withdraw" ? -Number(l.usd ?? 0) : 0), 0);
   return { setup, limits, wallet: { address: w.address, createdAt: w.created_at, withdrawTo: r.active, withdrawPending: r.pending, withdrawActivatesAt: r.activatesAt }, value, readError, ledger: ledger ?? [], netDepositedUsd: net };
 });
 
