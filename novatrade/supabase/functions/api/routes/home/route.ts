@@ -2,7 +2,7 @@ import { activeStopLine, type MemeChain } from "../../../_shared/core/memecoin/i
 import { route } from "../../../_shared/server/http.ts";
 import { requireUser, serviceDb } from "../../../_shared/server/auth.ts";
 import { loadStrategy, pairsForTokens } from "../../../_shared/server/memecoin.ts";
-import { getWallet, recordSnapshot, walletValue } from "../../../_shared/server/live.ts";
+import { getWallet, reconcileSoon, recordSnapshot, walletValue } from "../../../_shared/server/live.ts";
 import { q } from "../../../_shared/server/util.ts";
 
 /**
@@ -11,6 +11,7 @@ import { q } from "../../../_shared/server/util.ts";
  */
 export const GET = route(async (req: Request) => {
   const s = await requireUser(); const mode = q(req, "mode") === "live" ? "live" : "paper"; const db = serviceDb();
+  if (mode === "live") await reconcileSoon(s.userId);
   const [{ data: pos }, { data: log }, { data: snaps }, strategy] = await Promise.all([
     db.from("nova_meme_positions").select("*").eq("user_id", s.userId).eq("mode", mode).order("opened_at", { ascending: true }).limit(500),
     db.from("nova_trade_log").select("id,side,symbol,image_url,token_address,price,usd,status,created_at,evidence,mode").eq("user_id", s.userId).eq("mode", mode).in("side", ["buy", "sell"]).in("status", ["simulated_fill", "confirmed"]).order("created_at", { ascending: true }).limit(600),
