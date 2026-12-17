@@ -3,10 +3,11 @@ import { HttpError, route } from "../../../../_shared/server/http.ts";
 import { requireUser, serviceDb } from "../../../../_shared/server/auth.ts";
 import { onchainFacts, tokenPair } from "../../../../_shared/server/memecoin.ts";
 import { tokenFacts } from "../../../../_shared/server/tokens.ts";
+import { reconcileSoon } from "../../../../_shared/server/live.ts";
 import { addressParam, chainParam, q } from "../../../../_shared/server/util.ts";
 
 export const GET = route(async (req: Request) => {
-  const s = await requireUser(); const chain = chainParam(q(req, "chain")); const address = addressParam(chain, q(req, "address"));
+  const s = await requireUser(); const chain = chainParam(q(req, "chain")); const address = addressParam(chain, q(req, "address")); await reconcileSoon(s.userId);
   const p = await tokenPair(chain, address); if (!p) throw new HttpError(404, "No trading pair found for this token.");
   const [facts, jup] = await Promise.all([onchainFacts(chain, address), chain === "solana" ? tokenFacts(address) : Promise.resolve(null)]);
   const db = serviceDb();
