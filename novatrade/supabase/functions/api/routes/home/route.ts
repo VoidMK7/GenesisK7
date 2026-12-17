@@ -11,7 +11,9 @@ import { q } from "../../../_shared/server/util.ts";
  */
 export const GET = route(async (req: Request) => {
   const s = await requireUser(); const mode = q(req, "mode") === "live" ? "live" : "paper"; const db = serviceDb();
-  if (mode === "live") await reconcileSoon(s.userId);
+  // The slow wallet reads start now and run alongside the database and price calls, instead of one after another.
+  const rec = mode === "live" ? reconcileSoon(s.userId) : Promise.resolve();
+  const walletP = mode === "live" ? getWallet(s.userId).then(async (w) => (w ? { w, v: await walletValue(w.address).catch(() => null) } : null)).catch(() => null) : null;
   const [{ data: pos }, { data: log }, { data: snaps }, strategy] = await Promise.all([
     db.from("nova_meme_positions").select("*").eq("user_id", s.userId).eq("mode", mode).order("opened_at", { ascending: true }).limit(500),
     db.from("nova_trade_log").select("id,side,symbol,image_url,token_address,price,usd,status,created_at,evidence,mode").eq("user_id", s.userId).eq("mode", mode).in("side", ["buy", "sell"]).in("status", ["simulated_fill", "confirmed"]).order("created_at", { ascending: true }).limit(600),
@@ -43,10 +45,11 @@ export const GET = route(async (req: Request) => {
 
   let wallet: Record<string, unknown> | null = null;
   if (mode === "live") {
-    const w = await getWallet(s.userId);
+    const got = await walletP;
+    const w = got?.w;
     if (w) {
       try {
-        const v = await walletValue(w.address);
+        const v = got?.v; if (!v) throw new Error("wallet unreadable");
         const { data: led } = await db.from("nova_wallet_ledger").select("kind,usd").eq("user_id", s.userId);
         const net = (led ?? []).reduce((a, l) => a + (l.kind === "deposit" ? Number(l.usd ?? 0) : l.kind === "withdraw" ? -Number(l.usd ?? 0) : 0), 0);
         wallet = { address: w.address, valueUsd: v.totalUsd, sol: v.sol, netDepositedUsd: net, growthUsd: v.totalUsd === null ? null : v.totalUsd - net };
@@ -55,8 +58,10 @@ export const GET = route(async (req: Request) => {
     }
   } else await recordSnapshot(s.userId, "paper", total, null);
 
+  await Promise.race([rec, new Promise((r) => setTimeout(r, 1500))]);     // never hold the page for the position check
   return { mode, strategyMode: strategy.mode, enabled: strategy.enabled, realisedUsd: realised, unrealisedUsd: unrealised, totalUsd: total, unpricedPositions: unpriced, openCount: open.length, closedCount: closed.length,
     winRatePct: closed.length ? (wins / closed.length) * 100 : null, bestUsd: pnls.length ? Math.max(...pnls) : null, worstUsd: pnls.length ? Math.min(...pnls) : null, avgHoldMinutes: holdMin, series, wallet,
     open: openRows, closed: closedRows, markers: (log ?? []).slice(-120).map((t) => ({ t: t.created_at, side: t.side, symbol: t.symbol, image: t.image_url, mint: t.token_address, usd: t.usd })), simulated: mode === "paper",
     note: closed.length || open.length ? undefined : mode === "live" ? "No live trades yet. Fund your wallet and buy a coin, or switch your agent to live." : "No paper trades yet. Buy a coin on paper or switch your agent on." };
 });
+                                           
