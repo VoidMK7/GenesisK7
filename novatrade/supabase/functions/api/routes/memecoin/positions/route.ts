@@ -2,9 +2,10 @@ import { activeStopLine, type MemeChain } from "../../../../_shared/core/memecoi
 import { route } from "../../../../_shared/server/http.ts";
 import { requireUser } from "../../../../_shared/server/auth.ts";
 import { pairsForTokens } from "../../../../_shared/server/memecoin.ts";
+import { reconcileSoon } from "../../../../_shared/server/live.ts";
 
 export const GET = route(async () => {
-  const s = await requireUser();
+  const s = await requireUser(); await reconcileSoon(s.userId);
   const { data } = await s.db.from("nova_meme_positions").select("*").order("opened_at", { ascending: false }).limit(100);
   const open = (data ?? []).filter((p) => p.status === "open");
   const price = new Map<string, number>();
